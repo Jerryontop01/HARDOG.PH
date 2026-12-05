@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HARDOG.PH</title>
+<style>
+  :root{--orange:#ff7a1a;--bg:#0e0f12;--card:#17191e;--line:#2a2d35;--muted:#9298a5}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:#f2f3f5;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+  header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+  .bar{max-width:640px;margin:auto;padding:14px 16px}
+  h1{margin:0 0 10px;color:var(--orange);font-size:26px;font-weight:800;letter-spacing:.5px}
+  main{max-width:640px;margin:auto;padding:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px;overflow-wrap:anywhere}
+  h2{margin:0 0 12px;font-size:19px}
+  input,button{font:inherit;border-radius:10px;padding:11px 14px}
+  input{width:100%;background:var(--bg);color:#f2f3f5;border:1px solid var(--line);margin-bottom:10px}
+  input:focus{outline:none;border-color:var(--orange)}
+  button{background:var(--orange);color:#140a02;border:0;font-weight:650;cursor:pointer;margin:0 6px 8px 0}
+  button:disabled{opacity:.5}
+  button.alt{background:var(--line);color:#f2f3f5}
+  #search{margin:0;border-radius:999px;padding:11px 18px}
+  #open{width:100%;margin:0 0 16px;padding:13px}
+  img,video{display:block;width:100%;border-radius:12px;max-height:70vh;object-fit:contain;background:#000;margin-bottom:12px}
+  .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+  .row input{margin:0}
+  .row button{margin:0}
+  .file{display:block;border:1px dashed var(--orange);border-radius:10px;padding:14px;text-align:center;margin-bottom:10px;cursor:pointer;color:var(--muted)}
+  small{color:var(--muted)}
+  #feed{min-height:40px}
+  [hidden]{display:none!important}
+  .tabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:8px}
+  .tabs button{white-space:nowrap;padding:8px 14px;border-radius:999px}
+  .tabs button:not(.on){background:var(--line);color:#f2f3f5}
+  .head{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+  .head small{display:block}
+  .avatar{width:40px;height:40px;border-radius:50%;background:var(--orange);color:#140a02;display:grid;place-items:center;font-weight:800;flex:none}
+  .stats{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+  .stats button{margin:0;padding:8px 14px}
+  .stats small{margin-right:auto}
+  #preview:empty{display:none}
+  footer{text-align:center;color:var(--muted);padding:24px 16px;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>HARDOG.PH</h1>
+    <input id="search" type="search" placeholder="Search captions or usernames" aria-label="Search" maxlength="50">
+  </div>
+</header>
+<main>
+
+  <nav class="tabs">
+    <button data-filter="all" class="on">All</button>
+    <button data-filter="photos">Photos</button>
+    <button data-filter="videos">Videos</button>
+    <button data-filter="popular">Most viewed</button>
+  </nav>
+
+  <button id="open">+ Post</button>
+
+  <section id="auth" class="card" hidden>
+    <h2 id="title">Sign up to post</h2>
+    <input id="name" placeholder="Username" maxlength="30">
+    <input id="email" type="email" placeholder="Email">
+    <input id="pass" type="password" placeholder="Password (6+ characters)">
+    <button id="signup">Sign up</button>
+    <button id="login" hidden>Log in</button>
+    <button id="switch" class="alt">I already have an account</button>
+  </section>
+
+  <section id="uploader" class="card" hidden>
+    <p class="row"><b id="who"></b><button id="logout" class="alt">Log out</button></p>
+    <label class="file"><span id="fileName">Choose a photo or video</span>
+      <input id="file" hidden type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime"></label>
+    <div id="preview"></div>
+    <input id="caption" placeholder="Caption" maxlength="300">
+    <button id="post">Post</button>
+  </section>
+
+  <div id="feed"></div>
+</main>
+<footer>© 2026 HARDOG.PH · Share your photos and videos<br>Created by <b style="color:var(--orange)">JERRYLUVSYU</b></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+let user = null;
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+const displayName = () => (user.user_metadata.username || "user").slice(0, 30);
+const check = ({ data, error }) => { if (error) throw error; return data; };
+
+async function run(button, task) {
+  button.disabled = true;
+  try { await task(); }
+  catch (err) { alert(err.message); }
+  finally { button.disabled = false; }
+}
+
+$("signup").onclick = e => run(e.target, async () => {
+  const username = $("name").value.trim();
+  if (!username) throw new Error("Enter a username.");
+  const data = check(await db.auth.signUp({
+    email: $("email").value.trim(),
+    password: $("pass").value,
+    options: { data: { username } }
+  }));
+  if (!data.session) alert("Check your email to confirm your account.");
+});
+
+$("login").onclick = e => run(e.target, async () => {
+  check(await db.auth.signInWithPassword({
+    email: $("email").value.trim(),
+    password: $("pass").value
+  }));
+});
+
+function showAuth(isLogin) {
+  $("auth").hidden = false;
+  $("title").textContent = isLogin ? "Log in" : "Sign up to post";
+  $("name").hidden = $("signup").hidden = isLogin;
+  $("login").hidden = !isLogin;
+  $("switch").textContent = isLogin ? "Create a new account" : "I already have an account";
+  $("auth").scrollIntoView({ behavior: "smooth" });
+}
+$("open").onclick = () => showAuth(false);
+$("switch").onclick = () => showAuth($("login").hidden);
+
+$("logout").onclick = () => db.auth.signOut();
+
+$("post").onclick = e => run(e.target, async () => {
+  e.target.textContent = "Uploading...";
+  try {
+  const file = $("file").files[0];
+  if (!file) throw new Error("Choose a picture or video.");
+  if (file.size > 50 * 1024 * 1024) throw new Error("Maximum file size is 50MB.");
+  const ext = file.name.split(".").pop().toLowerCase().replace(/[^a-z0-9]/g, "");
+  const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
+  check(await db.storage.from("media").upload(path, file, { contentType: file.type }));
+  const { error } = await db.from("posts").insert({
+    user_id: user.id,
+    username: displayName(),
+    caption: $("caption").value.trim(),
+    path,
+    is_video: file.type.startsWith("video/")
+  });
+  if (error) {
+    await db.storage.from("media").remove([path]);
+    throw error;
+  }
+  $("file").value = $("caption").value = "";
+  showPreview();
+  await loadFeed();
+  } finally { e.target.textContent = "Post"; }
+});
+
+function commentLine(c) {
+  const p = el("p");
+  p.append(el("b", c.username + ": "), document.createTextNode(c.body));
+  if (user && user.id === c.user_id) {
+    const del = el("button", "x", "alt");
+    del.style.cssText = "padding:2px 8px;margin-left:8px";
+    del.onclick = () => run(del, async () => {
+      check(await db.from("comments").delete().eq("id", c.id));
+      p.remove();
+    });
+    p.append(del);
+  }
+  return p;
+}
+
+const plural = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
+
+function viewedBefore(id) {
+  try { return !!localStorage.getItem("viewed-" + id); } catch { return false; }
+}
+
+const counted = new Set();
+async function countView(post, label) {
+  if (counted.has(post.id) || viewedBefore(post.id)) return;
+  counted.add(post.id);
+  const { error } = await db.rpc("add_view", { target: post.id });
+  if (error) { counted.delete(post.id); return; }
+  try { localStorage.setItem("viewed-" + post.id, "1"); } catch {}
+  label.textContent = plural(++post.views, "view");
+}
+
+const watching = new WeakMap();
+const observer = new IntersectionObserver(entries => {
+  entries.filter(e => e.isIntersecting).forEach(e => {
+    watching.get(e.target)?.();
+    observer.unobserve(e.target);
+  });
+}, { threshold: 0.5 });
+
+function statsRow(post) {
+  const row = el("div", "", "stats");
+  const views = el("small", plural(post.views, "view"));
+  const like = el("button", "", "alt");
+  const mine = () => user && post.likes.some(l => l.user_id === user.id);
+  const draw = () => like.textContent = `${mine() ? "♥" : "♡"} ${post.likes.length}`;
+  like.setAttribute("aria-label", "Like");
+  like.onclick = () => {
+    if (!user) return showAuth(false);
+    run(like, async () => {
+      if (mine()) {
+        check(await db.from("likes").delete().eq("post_id", post.id).eq("user_id", user.id));
+        post.likes = post.likes.filter(l => l.user_id !== user.id);
+      } else {
+        check(await db.from("likes").insert({ post_id: post.id, user_id: user.id }));
+        post.likes.push({ user_id: user.id });
+      }
+      draw();
+    });
+  };
+  draw();
+  const share = el("button", "Share", "alt");
+  share.onclick = async () => {
+    const link = location.href.split("#")[0] + "#post-" + post.id;
+    try {
+      if (navigator.share) await navigator.share({ title: "HARDOG.PH", url: link });
+      else { await navigator.clipboard.writeText(link); alert("Link copied."); }
+    } catch (err) {
+      if (err.name !== "AbortError") prompt("Copy this link:", link);
+    }
+  };
+  row.append(views, like, share);
+  return { row, views };
+}
+
+function postCard(post) {
+  const card = el("article", "", "card");
+  card.id = "post-" + post.id;
+  const head = el("div", "", "head");
+  const info = el("div");
+  info.append(el("b", post.username),
+    el("small", new Date(post.created_at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })));
+  head.append(el("div", post.username.charAt(0).toUpperCase(), "avatar"), info);
+  card.append(head, el("p", post.caption));
+
+  const media = el(post.is_video ? "video" : "img");
+  const stats = statsRow(post);
+  const seen = () => countView(post, stats.views);
+  const url = db.storage.from("media").getPublicUrl(post.path).data.publicUrl;
+  if (post.is_video) {
+    media.controls = true; media.playsInline = true; media.preload = "metadata";
+    media.src = url + "#t=0.1";
+    media.addEventListener("play", seen, { once: false });
+  } else {
+    media.alt = post.caption || "picture";
+    media.onload = () => { watching.set(media, seen); observer.observe(media); };
+    media.src = url;
+  }
+  card.append(media, stats.row);
+
+  const list = el("div");
+  post.comments
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .forEach(c => list.append(commentLine(c)));
+  card.append(list);
+
+  if (!user) {
+    const join = el("button", "Sign up to comment", "alt");
+    join.onclick = () => showAuth(false);
+    card.append(join);
+  } else {
+    const row = el("div", "", "row");
+    const input = el("input");
+    input.placeholder = "Write a comment...";
+    input.maxLength = 500;
+    const send = el("button", "Send");
+    send.onclick = () => run(send, async () => {
+      const body = input.value.trim();
+      if (!body) return;
+      const c = check(await db.from("comments")
+        .insert({ post_id: post.id, user_id: user.id, username: displayName(), body })
+        .select().single());
+      list.append(commentLine(c));
+      input.value = "";
+    });
+    row.append(input, send);
+    card.append(row);
+
+    if (user.id === post.user_id) {
+      const del = el("button", "Delete post", "alt");
+      del.style.marginTop = "8px";
+      del.onclick = () => run(del, async () => {
+        if (!confirm("Are you sure?")) return;
+        check(await db.storage.from("media").remove([post.path]));
+        check(await db.from("posts").delete().eq("id", post.id));
+        card.remove();
+      });
+      card.append(del);
+    }
+  }
+  return card;
+}
+
+let latest = 0;
+let filter = "all";
+async function loadFeed() {
+  const request = ++latest;
+  // These characters would break the filter syntax or act as wildcards.
+  const term = $("search").value.replace(/["\\%_*]/g, "").trim();
+  const shared = location.hash.startsWith("#post-") ? location.hash.slice(6) : "";
+  try {
+    let query = db.from("posts").select("*, comments(*), likes(user_id)");
+    if (shared) query = query.eq("id", shared);
+    if (term) query = query.or(`caption.ilike."%${term}%",username.ilike."%${term}%"`);
+    if (filter === "photos") query = query.eq("is_video", false);
+    if (filter === "videos") query = query.eq("is_video", true);
+    const order = filter === "popular" ? "views" : "created_at";
+    const posts = check(await query.order(order, { ascending: false }).limit(30));
+    if (request !== latest) return;
+    $("feed").replaceChildren(...posts.map(postCard));
+    if (!posts.length) $("feed").textContent = term ? "No results found." : "No posts yet.";
+    if (shared) {
+      const all = el("button", "Show all posts", "alt");
+      all.onclick = () => { history.replaceState(null, "", location.pathname); loadFeed(); };
+      $("feed").prepend(all);
+    }
+  } catch (err) {
+    if (request === latest) $("feed").textContent = "Error: " + err.message;
+  }
+}
+
+function browse() {
+  history.replaceState(null, "", location.pathname);
+  loadFeed();
+}
+
+document.querySelectorAll("[data-filter]").forEach(tab => tab.onclick = () => {
+  filter = tab.dataset.filter;
+  document.querySelectorAll("[data-filter]").forEach(t => t.classList.toggle("on", t === tab));
+  browse();
+});
+window.onhashchange = loadFeed;
+
+let timer;
+$("search").oninput = () => {
+  clearTimeout(timer);
+  timer = setTimeout(browse, 400);
+};
+let previewUrl;
+function showPreview() {
+  const file = $("file").files[0];
+  $("fileName").textContent = file?.name || "Choose a photo or video";
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  $("preview").replaceChildren();
+  if (!file) return;
+  const item = el(file.type.startsWith("video/") ? "video" : "img");
+  previewUrl = item.src = URL.createObjectURL(file);
+  item.controls = true;
+  $("preview").append(item);
+}
+$("file").onchange = showPreview;
+
+db.auth.onAuthStateChange((_event, session) => {
+  user = session?.user ?? null;
+  $("auth").hidden = true;
+  $("open").hidden = !!user;
+  $("uploader").hidden = !user;
+  $("who").textContent = user ? displayName() : "";
+  setTimeout(loadFeed, 0);
+});
+</script>
+</body>
+</html>
